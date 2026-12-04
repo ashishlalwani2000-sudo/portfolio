@@ -5,6 +5,7 @@
     { "source": "/infinity", "destination": "/infinity.html" },
     { "source": "/dior", "destination": "/dior.html" },
     { "source": "/apparel", "destination": "/apparel.html" },
-    { "source": "/holovis", "destination": "/holovis.html" }
+    { "source": "/holovis", "destination": "/holovis.html" },
+    { "source": "/rak", "destination": "/rak.html" }
   ]
 }
