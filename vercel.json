@@ -8,6 +8,7 @@
     { "source": "/holovis", "destination": "/holovis.html" },
     { "source": "/rak", "destination": "/rak.html" },
     { "source": "/tahpi", "destination": "/tahpi.html" },
-    { "source": "/fra", "destination": "/fra.html" }
+    { "source": "/fra", "destination": "/fra.html" },
+    { "source": "/amana", "destination": "/amana.html" }
   ]
 }
