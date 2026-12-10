@@ -167,6 +167,13 @@ h2{font-weight:700;font-size:clamp(40px,6.4vw,92px);line-height:.95;letter-spaci
 .stamp{color:#ffc53d;border-color:#ffc53d}
 @media (max-width:900px){.chk{left:10px;right:10px;top:10px;width:auto;font-size:11px;padding:9px 11px}.stage-s::after{display:none}}
 
+.snd .w{display:none}.snd.on .w{display:inline}.snd.on .x{display:none}
+.op-snd{position:absolute;right:120px;top:84px;z-index:40;display:flex;gap:7px;align-items:center;font:400 12px var(--mono);color:#0b0b0b;background:#ffc53d;border:0;border-radius:999px;padding:7px 12px;cursor:pointer;animation:sndp 2.4s ease-in-out infinite}
+.op-snd.on{background:rgba(0,0,0,.45);color:#cfcfca;box-shadow:inset 0 0 0 1px rgba(242,242,240,.22);animation:none}
+.op.done .op-snd{display:none}
+@keyframes sndp{50%{box-shadow:0 0 0 6px rgba(255,197,61,.18)}}
+@media (prefers-reduced-motion:reduce){.op-snd{animation:none}}
+
 /* ================= intro + portrait ================= */
 #about{padding:140px 0 120px}
 .intro{display:grid;grid-template-columns:1.1fr 1fr;gap:60px;align-items:end}
@@ -839,6 +846,7 @@ button.cb-slot{cursor:pointer}
   </nav>
   <button class="playbtn" id="playBtn" aria-haspopup="dialog" aria-controls="cb"><svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true"><path d="M1 1L9 6L1 11Z" fill="currentColor"/></svg><span>Play</span></button>
   <button class="ico" id="menuBtn" aria-label="Open menu" aria-expanded="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 5h12M2 11h12"/></svg></button>
+  <button class="ico snd" id="sndBtn" data-snd aria-pressed="false" aria-label="Turn sound on"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M2 6h3l4-3v10l-4-3H2z" fill="currentColor" fill-opacity=".25"/><path class="w" d="M11.2 5.6a3.4 3.4 0 0 1 0 4.8M13 3.8a6 6 0 0 1 0 8.4"/><path class="x" d="M11 6l4 4M15 6l-4 4"/></svg></button>
   <button class="ico" id="themeBtn" aria-label="Switch light and dark"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="3.4"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6L13 13M3 13l1.4-1.4M11.6 4.4L13 3" stroke-linecap="round"/></svg></button>
 </div>
 
@@ -847,6 +855,7 @@ button.cb-slot{cursor:pointer}
 <section class="op" id="top" aria-label="Opening">
   <div class="op-stage" id="opStage"></div>
   <button class="op-skip" id="opSkip">Skip intro</button>
+  <button class="op-snd" data-snd aria-pressed="false" aria-label="Turn sound on"><svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M2 6h3l4-3v10l-4-3H2z"/></svg><span>Sound on</span></button>
 </section>
 
 
@@ -1023,6 +1032,94 @@ button.cb-slot{cursor:pointer}
 <script>
 const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
 const $=id=>document.getElementById(id);
+
+/* ================= sound: synthesised cinematic cues (Web Audio, off until the visitor turns it on) ================= */
+const Sfx=(function(){
+  let ac=null,master,verb,on=false,ticking=false,tickT=null,tickN=0,opening=false;
+  const store={get(){try{return localStorage.getItem('al_snd')}catch(e){return null}},set(v){try{localStorage.setItem('al_snd',v)}catch(e){}}};
+  function init(){
+    if(ac)return;
+    const C=window.AudioContext||window.webkitAudioContext;if(!C)return;
+    ac=new C();
+    const comp=ac.createDynamicsCompressor();comp.threshold.value=-14;comp.ratio.value=4;comp.connect(ac.destination);
+    master=ac.createGain();master.gain.value=.55;master.connect(comp);
+    // a long dark hall: noise impulse with a slow decay
+    verb=ac.createConvolver();const len=ac.sampleRate*3.4,ir=ac.createBuffer(2,len,ac.sampleRate);
+    for(let c=0;c<2;c++){const d=ir.getChannelData(c);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2.6)}
+    verb.buffer=ir;const vg=ac.createGain();vg.gain.value=.38;verb.connect(vg);vg.connect(master);
+  }
+  const out=(node,wet=.5)=>{node.connect(master);if(wet){const s=ac.createGain();s.gain.value=wet;node.connect(s);s.connect(verb)}};
+  const env=(g,t,a,peak,hold,rel)=>{g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(peak,t+a);g.gain.setValueAtTime(peak,t+a+hold);g.gain.exponentialRampToValueAtTime(0.0001,t+a+hold+rel)};
+  function noise(dur){const b=ac.createBuffer(1,Math.ceil(ac.sampleRate*dur),ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;const s=ac.createBufferSource();s.buffer=b;return s}
+  const shaper=k=>{const w=ac.createWaveShaper(),n=1024,c=new Float32Array(n);for(let i=0;i<n;i++){const x=i/n*2-1;c[i]=Math.tanh(k*x)}w.curve=c;return w};
+
+  /* the low brass blast */
+  function braam(dur=2.8,root=41.2,peak=.5){
+    const t=ac.currentTime+.02,g=ac.createGain(),f=ac.createBiquadFilter(),ws=shaper(2.2);
+    f.type='lowpass';f.Q.value=3;f.frequency.setValueAtTime(160,t);f.frequency.exponentialRampToValueAtTime(1500,t+.35);f.frequency.exponentialRampToValueAtTime(260,t+dur);
+    [1,1,2,2,3,1.5,.5].forEach((m,i)=>{const o=ac.createOscillator();o.type='sawtooth';o.frequency.value=root*m;o.detune.value=(i%2?1:-1)*(4+i*3);o.connect(ws);o.start(t);o.stop(t+dur+.1)});
+    ws.connect(f);f.connect(g);env(g,t,.09,peak,dur*.25,dur*.75);out(g,.6);
+    boom(.5,t);
+  }
+  /* sub drop with a dull thump of air */
+  function boom(peak=.7,t0){
+    const t=t0||ac.currentTime+.02,o=ac.createOscillator(),g=ac.createGain();
+    o.type='sine';o.frequency.setValueAtTime(72,t);o.frequency.exponentialRampToValueAtTime(28,t+.9);o.connect(g);env(g,t,.01,peak,.05,1.6);out(g,.3);o.start(t);o.stop(t+1.8);
+    const n=noise(.4),nf=ac.createBiquadFilter(),ng=ac.createGain();nf.type='lowpass';nf.frequency.value=380;n.connect(nf);nf.connect(ng);env(ng,t,.005,peak*.5,0,.35);out(ng,.4);n.start(t);
+  }
+  /* the clock: tick and tock */
+  function tick(acc=0){
+    const t=ac.currentTime+.01,o=ac.createOscillator(),g=ac.createGain(),hp=ac.createBiquadFilter();
+    o.type='square';o.frequency.value=tickN%2?1750:2350;hp.type='highpass';hp.frequency.value=1200;
+    o.connect(hp);hp.connect(g);env(g,t,.001,.07+acc*.05,.004,.04);out(g,.25);o.start(t);o.stop(t+.08);tickN++;
+  }
+  /* rising tension, two layers an octave apart */
+  function riser(dur=2.6,peak=.22){
+    const t=ac.currentTime+.02,g=ac.createGain(),f=ac.createBiquadFilter();f.type='lowpass';f.frequency.setValueAtTime(300,t);f.frequency.exponentialRampToValueAtTime(5000,t+dur);
+    [110,220,330].forEach((fr,i)=>{const o=ac.createOscillator();o.type=i?'sawtooth':'triangle';o.frequency.setValueAtTime(fr,t);o.frequency.exponentialRampToValueAtTime(fr*2,t+dur);o.detune.value=i*5;o.connect(f);o.start(t);o.stop(t+dur+.05)});
+    const n=noise(dur),nf=ac.createBiquadFilter();nf.type='highpass';nf.frequency.setValueAtTime(400,t);nf.frequency.exponentialRampToValueAtTime(6000,t+dur);n.connect(nf);nf.connect(g);n.start(t);
+    f.connect(g);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(peak,t+dur*.96);g.gain.exponentialRampToValueAtTime(.0001,t+dur+.04);out(g,.5);
+  }
+  /* a swell that pulls backwards into a hit */
+  function swell(dur=1.3){
+    const t=ac.currentTime+.02,g=ac.createGain(),n=noise(dur),f=ac.createBiquadFilter();f.type='bandpass';f.frequency.setValueAtTime(300,t);f.frequency.exponentialRampToValueAtTime(2400,t+dur);f.Q.value=.8;
+    n.connect(f);f.connect(g);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.28,t+dur);g.gain.setValueAtTime(.0001,t+dur+.01);out(g,.6);n.start(t);
+    setTimeout(()=>on&&boom(.45),dur*1000);
+  }
+  /* a held low string pad, for quiet cards */
+  function pad(root=55,dur=2.2,peak=.12){
+    const t=ac.currentTime+.02,g=ac.createGain(),f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=700;
+    [1,1.5,2].forEach((m,i)=>{const o=ac.createOscillator();o.type='sawtooth';o.frequency.value=root*m;o.detune.value=i*6-6;o.connect(f);o.start(t);o.stop(t+dur+.1)});
+    f.connect(g);env(g,t,.5,peak,dur*.3,dur*.5);out(g,.7);
+  }
+  /* clash: a double heartbeat; resolve: an open fifth */
+  function clash(){const t=ac.currentTime+.02;[0,.22].forEach((d,i)=>{const o=ac.createOscillator(),g=ac.createGain();o.type='sine';o.frequency.setValueAtTime(58,t+d);o.frequency.exponentialRampToValueAtTime(40,t+d+.25);o.connect(g);env(g,t+d,.01,i?.38:.5,.02,.35);out(g,.2);o.start(t+d);o.stop(t+d+.5)})}
+  function resolve(){pad(110,1.4,.1)}
+  function step(){if(!ac)return;const t=ac.currentTime+.02,o=ac.createOscillator(),g=ac.createGain();o.type='triangle';o.frequency.setValueAtTime(98,t);o.connect(g);env(g,t,.01,.16,.03,.7);out(g,.5);o.start(t);o.stop(t+.9)}
+
+  function startTicks(){if(ticking||!on)return;ticking=true;const go=()=>{if(!ticking)return;tick();tickT=setTimeout(go,500)};go()}
+  function stopTicks(){ticking=false;clearTimeout(tickT)}
+  const ui=()=>document.querySelectorAll('[data-snd]').forEach(b=>{b.setAttribute('aria-pressed',on);b.setAttribute('aria-label',on?'Turn sound off':'Turn sound on');b.classList.toggle('on',on);const l=b.querySelector('span');if(l)l.textContent=on?'Sound off':'Sound on'});
+  function set(v){
+    on=v;store.set(v?'1':'0');
+    if(v){init();if(!ac){on=false;ui();return}ac.resume();boom(.35);if(opening)startTicks()}else stopTicks();
+    ui();
+  }
+  // a visitor who turned sound on before gets it back on their first touch of the page
+  if(store.get()==='1'){const wake=()=>{removeEventListener('pointerdown',wake);removeEventListener('keydown',wake);if(!on)set(true)};addEventListener('pointerdown',wake);addEventListener('keydown',wake)}
+  document.addEventListener('click',e=>{const b=e.target.closest('[data-snd]');if(b){e.stopPropagation();set(!on)}},true);
+  document.addEventListener('visibilitychange',()=>{if(!ac)return;document.hidden?ac.suspend():on&&ac.resume()});
+  const live=fn=>(...a)=>{if(on&&ac)fn(...a)};
+  return {
+    get on(){return on},
+    opening(v){opening=v;v?startTicks():stopTicks()},
+    card:live(t=>({line:()=>pad(55,2,.09),hit:()=>braam(3,41.2,.5),fold:()=>riser(2.6,.2),loc:()=>boom(.55),tz:()=>pad(49,3,.12),inv:()=>swell(1.3),fin:()=>braam(4,36.7,.55)}[t]||(()=>{}))()),
+    loc:live(()=>boom(.4)),
+    step:live(step),clash:live(clash),resolve:live(resolve),stamp:live(()=>braam(2.4,49,.4)),
+    ui
+  };
+})();
+
 
 /* ================= shared walkers (side view, facing right) ================= */
 const Walk=(function(){
@@ -1801,7 +1898,7 @@ const Walk=(function(){
   const RAF=fn=>{const id=requestAnimationFrame(fn);rafs.push(id);return id;};
   const on=(t,ty,f,o)=>{t.addEventListener(ty,f,o);offs.push(()=>t.removeEventListener(ty,f,o));};
   const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
-  function done(){sec.classList.add('done');}
+  function done(){sec.classList.add('done');Sfx.opening(false);}
   function clear(){timers.forEach(clearTimeout);timers=[];rafs.forEach(cancelAnimationFrame);rafs=[];offs.forEach(f=>f());offs=[];stage.innerHTML='';sec.classList.remove('done');}
   const finalOn=()=>{const f=stage.querySelector('.op-final');f&&f.classList.add('on');done();};
 
@@ -1948,7 +2045,7 @@ const Walk=(function(){
       <div class="nl-clock"><span id="nlT">00:00:00</span><div class="nl-ticks">${'<i></i>'.repeat(16)}</div></div><div class="tt2-grain"></div></div>`;
     const root=stage.querySelector('.nl'),cards=[...stage.querySelectorAll('.nl-card')],tk=[...stage.querySelectorAll('.nl-ticks i')],tEl=stage.querySelector('#nlT');
     let i=-1,fin=false,t0=performance.now(),lastS=-1;
-    const show=k=>{cards.forEach((c,j)=>c.classList.toggle('on',j===k));const t=C[k].t;
+    const show=k=>{cards.forEach((c,j)=>c.classList.toggle('on',j===k));const t=C[k].t;if(k===0)Sfx.opening(true);Sfx.card(t);
       if(t==='hit'||t==='loc'){root.classList.remove('boom');void root.offsetWidth;root.classList.add('boom');}};
     const next=()=>{if(fin)return;i++;if(i>=C.length-1){finish();return;}show(i);T(next,C[i].d);};
     const finish=()=>{if(fin)return;fin=true;show(C.length-1);root.classList.add('end');done();film();};
